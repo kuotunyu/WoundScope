@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,15 @@ from torch import Tensor
 from woundscope.metrics import confusion_from_arrays, metrics_from_confusion
 
 
+def validate_calibration(temperature: float, threshold: float, confidence_cutoff: float) -> None:
+    if not math.isfinite(temperature) or temperature <= 0:
+        raise ValueError("Temperature must be finite and positive")
+    if not 0 < threshold < 1:
+        raise ValueError("Threshold must be finite and between zero and one")
+    if not 0 <= confidence_cutoff <= 1:
+        raise ValueError("Confidence cutoff must be finite and in [0, 1]")
+
+
 @dataclass(frozen=True)
 class CalibrationArtifact:
     temperature: float
@@ -23,6 +33,9 @@ class CalibrationArtifact:
     checkpoint_sha256: str
     config_hash: str
     split: str = "dev"
+
+    def __post_init__(self) -> None:
+        validate_calibration(self.temperature, self.threshold, self.confidence_cutoff)
 
     def save(self, path: str | Path) -> None:
         path = Path(path)

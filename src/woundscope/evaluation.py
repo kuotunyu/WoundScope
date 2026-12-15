@@ -16,7 +16,12 @@ import torch
 from torch import Tensor, nn
 from torch.utils.data import DataLoader
 
-from woundscope.calibration import CalibrationArtifact, fit_temperature, threshold_sweep
+from woundscope.calibration import (
+    CalibrationArtifact,
+    fit_temperature,
+    threshold_sweep,
+    validate_calibration,
+)
 from woundscope.checkpointing import file_sha256
 from woundscope.config import config_hash
 from woundscope.metrics import (
@@ -74,6 +79,17 @@ def collect_tta_logits(
     )
 
 
+def _validate_inputs(logits: Tensor, targets: Tensor, flipped_logits: Tensor | None) -> None:
+    # Sigmoid hides infinities and comparison with NaN silently yields background.
+    for name, tensor in (
+        ("logits", logits),
+        ("targets", targets),
+        ("flipped logits", flipped_logits),
+    ):
+        if tensor is not None and not torch.isfinite(tensor.float()).all():
+            raise ValueError(f"Evaluation {name} must be finite")
+
+
 def fit_calibration_artifact(
     original_logits: Tensor,
     flipped_logits: Tensor,
@@ -85,6 +101,7 @@ def fit_calibration_artifact(
 ) -> tuple[CalibrationArtifact, list[dict[str, Any]]]:
     """Fit dev-only temperature/threshold and derive the TTA confidence cutoff."""
 
+    _validate_inputs(original_logits, targets, flipped_logits)
     temperature = fit_temperature(original_logits, targets)
     probabilities = torch.sigmoid(original_logits.float() / temperature).numpy()[:, 0]
     target_array = targets.numpy()[:, 0] >= 0.5
@@ -165,6 +182,8 @@ def evaluate_logits(
     bootstrap_samples: int = 2000,
     bootstrap_seed: int = 42,
 ) -> dict[str, Any]:
+    validate_calibration(temperature, threshold, confidence_cutoff)
+    _validate_inputs(logits, targets, flipped_logits)
     probabilities = torch.sigmoid(logits.float() / temperature).numpy()[:, 0]
     target_array = targets.numpy()[:, 0] >= 0.5
     rows, global_metrics = evaluate_binary_batch(probabilities >= threshold, target_array)
