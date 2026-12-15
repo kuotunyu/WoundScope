@@ -105,8 +105,12 @@ class _BasePredictor:
         tensor, metadata = preprocess_image(image, self.image_size)
         started = time.perf_counter()
         original_logits = self._run_logits(tensor)[0, 0]
+        if not np.isfinite(original_logits).all():
+            raise ValueError("Original logits must be finite")
         flipped_input = np.flip(tensor, axis=3).copy()
         flipped_logits = np.flip(self._run_logits(flipped_input)[0, 0], axis=1).copy()
+        if not np.isfinite(flipped_logits).all():
+            raise ValueError("Flipped logits must be finite")
         elapsed = time.perf_counter() - started
         calibration_valid = self.calibration is not None
         temperature = self.calibration.temperature if self.calibration else 1.0
